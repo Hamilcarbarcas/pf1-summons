@@ -20,8 +20,10 @@ const responsible = () => game.users.activeGM?.isSelf ?? false;
 
 /** Generated buff carrying the summon's duration. Expiry or removal dismisses the summon. */
 export function summonBuffData(plan) {
-  const { value, units } = plan.duration ?? {};
+  let { value, units } = plan.duration ?? {};
   const timed = Number.isFinite(value) && TIMED_UNITS.has(units);
+  // PF1 buffs count no days: a day unit gives a duration of 0. The card still says days.
+  if (timed && units === "day") [value, units] = [value * 24, "hour"];
   return {
     name: game.i18n.format("PF1SUM.Buff.Name", { item: plan.itemName }),
     type: "buff",

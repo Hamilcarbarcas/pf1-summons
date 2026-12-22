@@ -53,6 +53,9 @@ matching each release tag.
 Earlier releases: see [GitHub Releases](https://github.com/Hamilcarbarcas/pf1-summons/releases).
 
 ### Fixed
+- **Summons lasting days stay for their whole duration.** PF1 buffs count no days, so a summon
+  lasting 1 day left as soon as it arrived. Its Summoned buff now counts the time in hours; the
+  chat card still says days.
 - **Adding or changing an entry in a sheet section no longer jumps the sheet back to the top of
   the tab.** Sections from the shared sheet kit now restore the scroll position once they have
   drawn.

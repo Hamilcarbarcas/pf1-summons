@@ -52,7 +52,8 @@ async function resolveRange(cfg, actionUse, rollData) {
       console.error(`${MODULE_ID} | range formula failed`, cfg.range, err);
     }
   }
-  const range = actionUse.shared.templateData?.range;
+  // The action's own range, in system units; null when it has none.
+  const range = actionUse.action?.getRange({ type: "max", rollData });
   return Number.isFinite(range) && range > 0 ? range : null;
 }
 
