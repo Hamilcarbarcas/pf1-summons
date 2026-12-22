@@ -1,29 +1,23 @@
 /**
  * Placing one summon. DESIGN.md §7.3–7.5.
  *
- * Both paths resolve to the footprint's top-left `{x, y}` snapped to a grid vertex, or null when the
- * user finishes early (right-click / Esc).
+ * Core's own token placement (`canvas.tokens.placeTokens`) shows the creature's token at the cursor,
+ * snaps it by its own size and shape, and turns it with the mouse wheel. This file adds the range
+ * ring, the label, the green or red footprint, and refuses a click out of range or out of sight.
+ * Nothing is created here: the token is built by `spawn.mjs` and created through the GM relay.
  */
 
 import { MODULE_ID } from "./const.mjs";
 
-export const hasSequencer = () => !!(game.modules.get("sequencer")?.active && globalThis.Sequencer?.Crosshair);
-
-/** Footprint geometry for an actor's prototype token. */
-function footprint(actor) {
-  const { width = 1, height = 1, texture } = actor.prototypeToken;
-  const size = canvas.grid.size;
-  return { w: width, h: height, px: width * size, py: height * size, img: texture?.src };
-}
+const HIGHLIGHT = `${MODULE_ID}-placement`;
+const VALID = 0x33cc66;
+const INVALID = 0xcc3333;
 
 /** Range measured to the footprint's center gets half the footprint as slack. */
-function rangeLimit(range, fp) {
+function rangeLimit(range, document) {
   if (!Number.isFinite(range) || range <= 0) return null;
-  return range + (Math.min(fp.w, fp.h) * canvas.grid.distance) / 2;
+  return range + (Math.min(document.width, document.height) * canvas.grid.distance) / 2;
 }
-
-/** The footprint's center, which range, sight and landing height are all measured to. */
-const centerOf = (topLeft, fp) => ({ x: topLeft.x + fp.px / 2, y: topLeft.y + fp.py / 2 });
 
 /** pf1-cover-and-sight's answer for a spot, `{ elevation, clear }`, or null when it has none. §7.3 */
 function landingAt(token, point, actor) {
@@ -39,220 +33,147 @@ function labelAt(label, landing) {
 }
 
 /**
- * Range and line-of-sight test for a footprint top-left, shared by both paths, with the landing it
- * found there. Always valid when the summoner isn't on the scene (§7.3).
+ * The height a summon stands at on the viewed Level: where pf1-cover-and-sight lands it, else the
+ * summoner's own height when the summoner is on this Level, else the Level's floor.
  */
-function makeValidator(actor, summonerToken, range, fp) {
+function elevationAt(landing, summonerToken, level) {
+  if (landing) return landing.elevation;
+  if (summonerToken && summonerToken.level === level.id) return summonerToken.elevation;
+  return level.elevation.base;
+}
+
+/**
+ * Range and line-of-sight test for a preview token where it stands now, with the landing found
+ * there and the height it would stand at. Always valid when the summoner isn't on the scene (§7.3).
+ */
+function makeValidator(actor, summonerToken, range, level) {
   const token = summonerToken?.object ?? null;
   const origin = token?.center ?? null;
-  const limit = origin ? rangeLimit(range, fp) : null;
-  const isValid = (center, landing) => {
-    // Feet to feet. Without a landing height the summon appears at the summoner's elevation, so flat is exact.
-    const path = landing
-      ? [{ x: origin.x, y: origin.y, elevation: token.document.elevation }, { ...center, elevation: landing.elevation }]
-      : [origin, center];
-    if (limit !== null && canvas.grid.measurePath(path).distance > limit) return false;
-    if (landing) return landing.clear;
-    // Wall-height filters walls by the source's token; without one, every wall blocks at any height.
-    return !CONFIG.Canvas.polygonBackends.sight.testCollision(origin, center, {
-      type: "sight",
-      mode: "any",
-      source: { object: token, elevation: token.document.elevation },
-    });
-  };
-  return (topLeft) => {
-    if (!origin) return { valid: true, landing: null };
-    const center = centerOf(topLeft, fp);
-    const landing = landingAt(token, center, actor);
-    return { valid: isValid(center, landing), landing };
-  };
-}
 
-/** Range ring around the summoner, or an empty graphic when there's nothing to draw. */
-function rangeRing(summonerToken, range) {
-  const ring = new PIXI.Graphics();
-  ring.eventMode = "none";
-  const origin = summonerToken?.object?.center;
-  if (origin && Number.isFinite(range) && range > 0) {
-    ring.lineStyle(3, 0x33bbff, 0.8).drawCircle(origin.x, origin.y, (range * canvas.grid.size) / canvas.grid.distance);
-  }
-  canvas.interface.addChild(ring);
-  return ring;
-}
+  return (document) => {
+    const center = document.getCenterPoint();
+    const landing = origin ? landingAt(token, center, actor) : null;
+    const elevation = elevationAt(landing, summonerToken, level);
+    if (!origin) return { valid: true, landing, elevation };
 
-/**
- * @param {object} args
- * @param {Actor} args.actor
- * @param {TokenDocument|null} args.summonerToken
- * @param {number|null} args.range
- * @param {string} args.label
- * @returns {Promise<{x: number, y: number, elevation?: number}|null>}
- */
-export async function placeOne(args) {
-  const pos = await (hasSequencer() ? placeWithSequencer(args) : placeWithFallback(args));
-  if (!pos) return null;
-  const landing = landingAt(args.summonerToken?.object, centerOf(pos, footprint(args.actor)), args.actor);
-  return landing ? { ...pos, elevation: landing.elevation } : pos;
-}
-
-/* -------------------------------------------- */
-/*  Sequencer (§7.4)                            */
-/* -------------------------------------------- */
-
-const VALID_COLOR = "#33cc66";
-const INVALID_COLOR = "#cc3333";
-
-/**
- * Sequencer's own `limitMaxRange` is not used: its limit branch also rewrites the template's
- * direction to the summoner→cursor angle, which rotates and squashes the footprint rectangle.
- * Range and sight are checked here instead, recoloring the crosshair and refusing invalid clicks.
- */
-async function placeWithSequencer({ actor, summonerToken, range, label }) {
-  const fp = footprint(actor);
-  const dx = fp.w * canvas.grid.distance;
-  const dy = fp.h * canvas.grid.distance;
-  const check = makeValidator(actor, summonerToken, range, fp);
-  const ring = rangeRing(summonerToken, range);
-  let valid = true;
-
-  const recolor = (crosshair) => {
-    const doc = crosshair?.document;
-    if (!doc) return;
-    const spot = check({ x: doc.x, y: doc.y });
-    valid = spot.valid;
-    const color = valid ? VALID_COLOR : INVALID_COLOR;
-    doc.updateSource({ fillColor: color, borderColor: color });
-    // Sequencer reads the label on each refresh.
-    crosshair.crosshair.label.text = labelAt(label, spot.landing);
-  };
-  const { CALLBACKS } = Sequencer.Crosshair;
-
-  try {
-    const result = await Sequencer.Crosshair.show(
-      {
-        t: CONST.MEASURED_TEMPLATE_TYPES.RECTANGLE,
-        distance: Math.hypot(dx, dy),
-        direction: Math.toDegrees(Math.atan2(dy, dx)),
-        gridHighlight: true,
-        icon: { texture: fp.img ?? "", borderVisible: false },
-        snap: { position: CONST.GRID_SNAPPING_MODES.VERTEX },
-        label: { text: label },
-        lockManualRotation: true,
-        // Offset applies before snapping, so the returned position is the footprint's top-left.
-        location: { offset: { x: -fp.px / 2, y: -fp.py / 2 } },
-      },
-      {
-        [CALLBACKS.SHOW]: (crosshair) => {
-          recolor(crosshair);
-          crosshair?.refresh();
-        },
-        [CALLBACKS.MOVE]: recolor,
-        [CALLBACKS.PLACED]: () => {
-          if (valid) return true;
-          ui.notifications.warn("PF1SUM.Place.Invalid", { localize: true });
-          return false;
-        },
-      }
-    );
-    return result ? { x: result.x, y: result.y } : null;
-  } finally {
-    ring.destroy();
-  }
-}
-
-/* -------------------------------------------- */
-/*  Fallback aid (§7.5)                         */
-/* -------------------------------------------- */
-
-const HIGHLIGHT = `${MODULE_ID}-placement`;
-const VALID = 0x33cc66;
-const INVALID = 0xcc3333;
-
-function placeWithFallback({ actor, summonerToken, range, label }) {
-  return new Promise((resolve) => {
-    const fp = footprint(actor);
-    const size = canvas.grid.size;
-    const check = makeValidator(actor, summonerToken, range, fp);
-    const grid = canvas.interface.grid;
-    const ring = rangeRing(summonerToken, range);
-
-    const preview = new PIXI.Container();
-    const sprite = new PIXI.Sprite();
-    sprite.alpha = 0.5;
-    const text = new foundry.canvas.containers.PreciseText(label, CONFIG.canvasTextStyle.clone());
-    text.anchor.set(0.5, 0);
-    text.position.set(fp.px / 2, fp.py + 4);
-    preview.addChild(sprite, text);
-    preview.eventMode = "none";
-    canvas.interface.addChild(preview);
-    grid.addHighlightLayer(HIGHLIGHT);
-
-    if (fp.img) {
-      foundry.canvas.loadTexture(fp.img).then((tex) => {
-        if (!tex || sprite.destroyed) return;
-        sprite.texture = tex;
-        sprite.width = fp.px;
-        sprite.height = fp.py;
+    // Feet to feet, so a summon on another floor counts the climb.
+    const limit = rangeLimit(range, document);
+    const path = [
+      { x: origin.x, y: origin.y, elevation: summonerToken.elevation },
+      { x: center.x, y: center.y, elevation },
+    ];
+    let valid = limit === null || canvas.grid.measurePath(path).distance <= limit;
+    if (valid && landing) valid = landing.clear;
+    else if (valid) {
+      valid = !CONFIG.Canvas.polygonBackends.sight.testCollision(origin, center, {
+        type: "sight",
+        mode: "any",
+        source: { object: token, elevation: summonerToken.elevation },
       });
     }
+    return { valid, landing, elevation };
+  };
+}
 
-    let current = null;
+/** Range ring, footprint highlight and label, drawn over the canvas while one summon is placed. */
+function createOverlay(summonerToken, range, label) {
+  const container = new PIXI.Container();
+  container.eventMode = "none";
 
-    const onMove = (event) => {
-      const p = event.getLocalPosition(canvas.stage);
-      const topLeft = canvas.grid.getSnappedPoint(
-        { x: p.x - fp.px / 2, y: p.y - fp.py / 2 },
-        { mode: CONST.GRID_SNAPPING_MODES.VERTEX }
-      );
-      const { valid, landing } = check(topLeft);
-      current = valid ? topLeft : null;
+  const origin = summonerToken?.object?.center;
+  if (origin && Number.isFinite(range) && range > 0) {
+    const ring = new PIXI.Graphics();
+    ring.lineStyle(3, 0x33bbff, 0.8).drawCircle(origin.x, origin.y, (range * canvas.grid.size) / canvas.grid.distance);
+    container.addChild(ring);
+  }
 
-      preview.position.set(topLeft.x, topLeft.y);
-      text.text = labelAt(label, landing);
-      sprite.tint = valid ? 0xffffff : 0xff8080;
+  const text = new foundry.canvas.containers.PreciseText(label, CONFIG.canvasTextStyle.clone());
+  text.anchor.set(0.5, 0);
+  text.visible = false;
+  container.addChild(text);
+  canvas.interface.addChild(container);
+
+  const grid = canvas.interface.grid;
+  grid.addHighlightLayer(HIGHLIGHT);
+
+  return {
+    /** Move the label and recolor the footprint for the preview's current spot. */
+    update(document, spot) {
+      const { width, height } = document.getSize();
+      text.text = labelAt(label, spot.landing);
+      text.position.set(document.x + width / 2, document.y + height + 4);
+      text.visible = true;
+
       grid.clearHighlightLayer(HIGHLIGHT);
-      const color = valid ? VALID : INVALID;
-      for (let i = 0; i < Math.max(1, fp.w); i++) {
-        for (let j = 0; j < Math.max(1, fp.h); j++) {
-          grid.highlightPosition(HIGHLIGHT, { x: topLeft.x + i * size, y: topLeft.y + j * size, color, alpha: 0.35 });
-        }
+      const color = spot.valid ? VALID : INVALID;
+      if (canvas.grid.isGridless) {
+        const shape = new PIXI.Rectangle(document.x, document.y, width, height);
+        grid.highlightPosition(HIGHLIGHT, { shape, color, alpha: 0.35 });
+        return;
       }
-    };
+      for (const offset of document.getOccupiedGridSpaceOffsets()) {
+        const { x, y } = canvas.grid.getTopLeftPoint(offset);
+        grid.highlightPosition(HIGHLIGHT, { x, y, color, alpha: 0.35 });
+      }
+    },
+    // A floor switch or scene change ends the placement and may already have torn these down.
+    destroy() {
+      if (!grid.destroyed) grid.destroyHighlightLayer(HIGHLIGHT);
+      if (!container.destroyed) container.destroy({ children: true });
+    },
+  };
+}
 
-    const onDown = (event) => {
-      if (event.button === 2) return finish(null);
-      if (event.button !== 0) return;
-      if (current) finish({ ...current });
-      else ui.notifications.warn("PF1SUM.Place.Invalid", { localize: true });
-    };
+/**
+ * Preview data for core's placement tool, which refuses tokens the user does not own. The copy is
+ * unlinked and owned by this user; it is never saved.
+ */
+async function previewData(actor, level) {
+  const doc = await actor.getTokenDocument({ level: level.id }, { parent: canvas.scene });
+  const data = doc.toObject();
+  if (game.user.isGM) return data;
+  const OWNER = CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;
+  data.actorLink = false;
+  data.delta = { ...(data.delta ?? {}), ownership: { ...(data.delta?.ownership ?? {}), [game.user.id]: OWNER } };
+  return data;
+}
 
-    const onKey = (event) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      finish(null);
-    };
+/**
+ * Place one summon on the viewed Level.
+ * @param {object} args
+ * @param {Actor} args.actor
+ * @param {TokenDocument|null} args.summonerToken  On this scene, or null.
+ * @param {number|null} args.range                 In scene units.
+ * @param {string} args.label
+ * @returns {Promise<{x: number, y: number, rotation: number, level: string, elevation: number}|null>}
+ *   The token's top-left, turn, Level and height; null when the user finishes early (right-click,
+ *   or the dismiss key).
+ */
+export async function placeOne({ actor, summonerToken, range, label }) {
+  const level = canvas.level;
+  const data = await previewData(actor, level);
+  const check = makeValidator(actor, summonerToken, range, level);
+  const overlay = createOverlay(summonerToken, range, label);
+  let spot = null;
 
-    const tokensInteractive = canvas.tokens.interactiveChildren;
-    canvas.tokens.interactiveChildren = false;
-    canvas.stage.on("pointermove", onMove);
-    canvas.stage.on("pointerdown", onDown);
-    document.addEventListener("keydown", onKey, true);
-    const teardown = Hooks.once("canvasTearDown", () => finish(null));
-
-    let done = false;
-    function finish(result) {
-      if (done) return;
-      done = true;
-      canvas.stage.off("pointermove", onMove);
-      canvas.stage.off("pointerdown", onDown);
-      document.removeEventListener("keydown", onKey, true);
-      Hooks.off("canvasTearDown", teardown);
-      if (canvas.tokens) canvas.tokens.interactiveChildren = tokensInteractive;
-      grid.destroyHighlightLayer(HIGHLIGHT);
-      ring.destroy();
-      preview.destroy({ children: true });
-      resolve(result);
-    }
-  });
+  try {
+    const [placed] = await canvas.tokens.placeTokens([data], {
+      create: false,
+      onChange: ({ document }) => {
+        spot = check(document);
+        overlay.update(document, spot);
+      },
+      preConfirm: ({ document }) => {
+        spot = check(document);
+        if (spot.valid) return true;
+        ui.notifications.warn("PF1SUM.Place.Invalid", { localize: true });
+        return false;
+      },
+    });
+    if (!placed) return null;
+    const { x, y, rotation } = placed._source;
+    return { x, y, rotation, level: level.id, elevation: spot?.elevation ?? elevationAt(null, summonerToken, level) };
+  } finally {
+    overlay.destroy();
+  }
 }

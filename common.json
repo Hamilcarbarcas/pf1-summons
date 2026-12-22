@@ -4,9 +4,12 @@
     "PREFIX": "pfsum-"
   },
   "files": [
+    "sheet/inject.mjs",
     "sheet/collapse.mjs",
     "sheet/field-bind.mjs",
     "sheet/formula-preview.mjs",
-    "sheet/kit.css"
+    "sheet/kit.css",
+    "action/use-finished.mjs",
+    "migration/keep-ids.mjs"
   ]
 }

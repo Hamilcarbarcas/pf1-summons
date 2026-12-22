@@ -10,8 +10,8 @@
   ],
   "version": "0.0.0",
   "compatibility": {
-    "minimum": "13",
-    "verified": "13"
+    "minimum": "14",
+    "verified": "14.371"
   },
   "relationships": {
     "systems": [
@@ -19,8 +19,8 @@
         "id": "pf1",
         "type": "system",
         "compatibility": {
-          "minimum": "11.10",
-          "verified": "11.11"
+          "minimum": "12.1",
+          "verified": "12.1"
         }
       }
     ],
@@ -28,7 +28,7 @@
       {
         "id": "sequencer",
         "type": "module",
-        "reason": "Placement crosshair and summon/dismiss animations. Without it, a built-in placement aid is used and nothing is animated."
+        "reason": "Summon and dismiss animations. Without it, nothing is animated."
       },
       {
         "id": "pf1-new-script-hooks",

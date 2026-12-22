@@ -5,8 +5,8 @@ Summoning for Pathfinder 1e, set up entirely from item and action sheets.
 **Manifest URL:** `https://github.com/Hamilcarbarcas/pf1-summons/releases/latest/download/module.json`
 
 ## Requirements
-- Foundry VTT v13
-- PF1e system v11.10
+- Foundry VTT v14
+- PF1e system v12.1
 
 ## Contents
 
@@ -26,8 +26,8 @@ Summoning for Pathfinder 1e, set up entirely from item and action sheets.
 
 ## Recommended modules
 
-- **[Sequencer](https://github.com/fantasycalendar/FoundryVTT-Sequencer)**: placement crosshair and
-  summon animations. Without it, a simpler placement aid is used and nothing is animated.
+- **[Sequencer](https://github.com/fantasycalendar/FoundryVTT-Sequencer)**: summon and dismiss
+  animations. Without it, nothing is animated.
 - **[PF1 New Script Hooks](https://github.com/Hamilcarbarcas/pf1-new-script-hooks)**: lets
   cancelling the summon menu cancel the spell. Without it, the spell is still used.
 - **JB2A** (free or Patreon): the animation files Sequencer plays.
@@ -78,7 +78,12 @@ The **Quantity** box starts at the level's quantity; type your own formula to ov
 ### Per action
 
 An action's **Misc** tab has its own **Summoning** section. Untick **Use item settings** to give that
-action different summons.
+action different summons. The settings belong to the action, so duplicating it copies them.
+
+Settings made for single actions on Foundry v13 move onto their actions by themselves the first time a
+GM loads the world on v14. Compendiums are not changed until a GM runs
+`await game.pf1Summons.migrateV14({ dryRun: false, packs: true })` in the console (leave out
+`dryRun: false` to see what would change).
 
 ### Editing summon lists
 
@@ -111,8 +116,11 @@ Use the item as usual. If there's a choice to make, a dialog asks first; with PF
 cancelling it cancels the spell. The quantity is rolled (with Dice So Nice, if you use it), and the
 spell's chat card gets a **Summons** section showing the roll and what's being summoned.
 
-Then place each creature on the map within range. Right-click or Esc stops early, and
-**Place remaining** on the chat card picks up where you left off. With [PF1 Cover and Sight](https://github.com/Hamilcarbarcas/pf1-cover-and-sight)'s sight over walls, a summon lands on the roof or floor you point at, the placement label shows that elevation, and a spot is refused only if the summoner can't see the ground there or the top of the creature. Range then counts height too, so from high up, spots just inside the range ring can be out of range. Otherwise it appears at the summoner's elevation.
+Then place each creature on the map within range, on the Level you are viewing. The creature's
+token follows the cursor and snaps to the grid by its full size; hold Shift to place it off the grid,
+and turn it with the mouse wheel. Its spaces show green where it can go and red where it is out of
+range or out of the summoner's sight. Right-click or Esc stops early, and
+**Place remaining** on the chat card picks up where you left off. With [PF1 Cover and Sight](https://github.com/Hamilcarbarcas/pf1-cover-and-sight)'s sight over walls, a summon lands on the roof or floor you point at, the placement label shows that elevation, and a spot is refused only if the summoner can't see the ground there or the top of the creature. Range then counts height too, so from high up, spots just inside the range ring can be out of range. Otherwise it appears at the summoner's elevation, or on the Level's floor when the summoner is on another Level.
 
 ### Passing data to summons
 

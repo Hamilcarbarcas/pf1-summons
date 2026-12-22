@@ -1,7 +1,7 @@
 import { MODULE_ID } from "./const.mjs";
 import { registerSettings } from "./settings.mjs";
 import { registerSocket } from "./socket.mjs";
-import { registerConfigHooks } from "./config.mjs";
+import { registerMigration } from "./migrate-v14.mjs";
 import { registerSheetHooks } from "./sheet/summon-section.mjs";
 import { registerAugmentSheetHooks } from "./sheet/augment-section.mjs";
 import { registerItemHints } from "./sheet/item-hints.mjs";
@@ -13,9 +13,13 @@ import { registerListHooks } from "./lists.mjs";
 import { SourcesConfig } from "./apps/sources-config.mjs";
 import { ListsConfig } from "./apps/lists-config.mjs";
 import { api } from "./api.mjs";
+import { keepIds } from "./common/migration/keep-ids.mjs";
 
 Hooks.once("init", () => {
+  // The v13 per-action configs name their action by id: keep the ids when PF1 converts v11 data.
+  keepIds();
   registerSettings();
+  registerMigration();
 
   game.settings.registerMenu(MODULE_ID, "sources", {
     name: "PF1SUM.Settings.Sources.Name",
@@ -37,7 +41,6 @@ Hooks.once("init", () => {
 
   registerSocket();
   registerListHooks();
-  registerConfigHooks();
   registerSheetHooks();
   registerAugmentSheetHooks();
   registerCastHooks();

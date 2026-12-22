@@ -2,7 +2,8 @@
  * The cast flow. DESIGN.md §7.
  *
  * Selection on new-script-hooks' `pf1PreAttackDialog` when it is active (cancel cancels the use);
- * otherwise at `pf1PostActionUse`. Then context → actors → dice → card → placement loop.
+ * otherwise when the use finishes (`pf1.action.finished`, once per use or sequence block). Then
+ * context → actors → dice → card → placement loop.
  */
 
 import { MODULE_ID } from "../const.mjs";
@@ -17,6 +18,7 @@ import { placeOne } from "../placement.mjs";
 import { resolvePlanItems, spawnOne } from "../spawn.mjs";
 import { animationFor } from "../animation.mjs";
 import { animateRolls, attachCard, saveQueue, setResumeHandler } from "../chat/summon-card.mjs";
+import { onUseFinished } from "../common/action/use-finished.mjs";
 
 const DISPOSITION_VALUES = () => ({
   friendly: CONST.TOKEN_DISPOSITIONS.FRIENDLY,
@@ -65,7 +67,6 @@ function buildPlan(ctx, queue) {
     actionId: ctx.actionId,
     summonerActorUuid: ctx.summoner?.uuid ?? null,
     summonerTokenUuid: ctx.summonerToken?.uuid ?? null,
-    elevation: ctx.summonerToken?.elevation ?? 0,
     disposition: dispositionFor(cfg.disposition, ctx),
     ownership: ownershipFor(cfg.ownership?.mode, ctx),
     combat: combatFor(cfg.combat),
@@ -216,9 +217,8 @@ async function onPostUse(actionUse, useMessage) {
 
 export function registerCastHooks() {
   Hooks.on("pf1PreAttackDialog", onPreAttackDialog);
-  Hooks.on("pf1PostActionUse", (actionUse, message) => {
-    onPostUse(actionUse, message ?? actionUse.shared?.message ?? null).catch((err) =>
-      console.error(`${MODULE_ID} | summon failed`, err)
-    );
+  // Not awaited: placement waits on the user, and the use is already over.
+  onUseFinished(`${MODULE_ID}.cast`, (actionUse, message) => {
+    onPostUse(actionUse, message).catch((err) => console.error(`${MODULE_ID} | summon failed`, err));
   });
 }

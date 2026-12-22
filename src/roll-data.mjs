@@ -14,5 +14,5 @@ function onGetRollData(doc, result) {
 }
 
 export function registerRollData() {
-  Hooks.on("pf1GetRollData", onGetRollData);
+  Hooks.on("pf1.rollData", onGetRollData);
 }

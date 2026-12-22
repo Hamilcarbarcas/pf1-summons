@@ -52,7 +52,8 @@ async function resolveRange(cfg, actionUse, rollData) {
       console.error(`${MODULE_ID} | range formula failed`, cfg.range, err);
     }
   }
-  const range = actionUse.shared.templateData?.range;
+  // The action's own range, in system units; null when it has none.
+  const range = actionUse.action?.getRange({ type: "max", rollData });
   return Number.isFinite(range) && range > 0 ? range : null;
 }
 
@@ -149,7 +150,7 @@ export async function buildContext({ actionUse, cfg, entries, augments = [] }) {
     actionId: action.id,
     summoner: actor,
     summonerToken,
-    rollMode: actionUse.shared.rollMode ?? game.settings.get("core", "rollMode"),
+    messageMode: actionUse.shared.config?.messageMode || game.settings.get("core", "messageMode"),
     duration: await applyDuration(await resolveDuration(cfg, action, rollData), augments, rollData),
     range: await resolveRange(cfg, actionUse, rollData),
     info: await resolveInfo(cfg, actionUse, rollData),

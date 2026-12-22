@@ -24,9 +24,13 @@ function markerFor(plan, messageId) {
   };
 }
 
-const centerOf = (pos, actor) => ({
-  x: pos.x + (actor.prototypeToken.width * canvas.grid.size) / 2,
-  y: pos.y + (actor.prototypeToken.height * canvas.grid.size) / 2,
+/** Where a placed summon stands: top-left, turn, Level, height. */
+const placement = (pos) => ({
+  x: pos.x,
+  y: pos.y,
+  rotation: pos.rotation ?? 0,
+  level: pos.level ?? canvas.level.id,
+  elevation: pos.elevation ?? 0,
 });
 
 /** Item refs resolved to data. Missing ones warn and are skipped. §8.3 */
@@ -47,44 +51,41 @@ async function animateIn(plan, point) {
 async function spawnLinked(plan, actor, pos, messageId) {
   const scene = canvas.scene;
   const marker = markerFor(plan, messageId);
-  const elevation = pos.elevation === undefined ? {} : { elevation: pos.elevation };
+  const at = placement(pos);
+  // A linked creature is one token: one already on the scene moves, from any Level.
   const existing = scene.tokens.find((t) => t.actorId === actor.id);
 
   if (existing) {
-    playAt(plan.animation.dismiss, existing.object?.center);
-    await animateIn(plan, centerOf(pos, actor));
+    if (existing.level === canvas.level.id) playAt(plan.animation.dismiss, existing.getCenterPoint());
+    await animateIn(plan, existing.getCenterPoint(at));
     const [uuid] =
       (await gmRun("updateDocuments", {
         type: "Token",
         parentUuid: scene.uuid,
-        updates: [{ _id: existing.id, x: pos.x, y: pos.y, ...elevation, [`flags.${MODULE_ID}.summon`]: marker }],
+        updates: [{ _id: existing.id, ...at, [`flags.${MODULE_ID}.summon`]: marker }],
         options: { animate: false },
       })) ?? [];
     return uuid ? fromUuid(uuid) : null;
   }
 
-  const doc = await actor.getTokenDocument({ x: pos.x, y: pos.y, ...elevation, flags: { [MODULE_ID]: { summon: marker } } }, { parent: scene });
-  await animateIn(plan, centerOf(pos, actor));
+  const doc = await actor.getTokenDocument({ ...at, flags: { [MODULE_ID]: { summon: marker } } }, { parent: scene });
+  await animateIn(plan, doc.getCenterPoint());
   const [uuid] = (await gmRun("createDocuments", { type: "Token", data: [doc.toObject()], parentUuid: scene.uuid })) ?? [];
   return uuid ? fromUuid(uuid) : null;
 }
 
 async function spawnUnlinked(plan, actor, pos, items, messageId) {
   const scene = canvas.scene;
-  const overrides = {
-    x: pos.x,
-    y: pos.y,
-    elevation: pos.elevation ?? plan.elevation ?? 0,
-    flags: { [MODULE_ID]: { summon: markerFor(plan, messageId) } },
-  };
+  const overrides = { ...placement(pos), flags: { [MODULE_ID]: { summon: markerFor(plan, messageId) } } };
   if (plan.disposition !== null && plan.disposition !== undefined) overrides.disposition = plan.disposition;
 
-  const data = (await actor.getTokenDocument(overrides, { parent: scene })).toObject();
+  const doc = await actor.getTokenDocument(overrides, { parent: scene });
+  const data = doc.toObject();
   if (plan.ownership) {
     data.delta = { ...(data.delta ?? {}), ownership: { ...actor.ownership, ...plan.ownership } };
   }
 
-  await animateIn(plan, centerOf(pos, actor));
+  await animateIn(plan, doc.getCenterPoint());
   const [uuid] = (await gmRun("createDocuments", { type: "Token", data: [data], parentUuid: scene.uuid })) ?? [];
   const token = uuid ? await fromUuid(uuid) : null;
   if (!token?.actor) return null;
@@ -98,7 +99,8 @@ async function spawnUnlinked(plan, actor, pos, items, messageId) {
  * @param {object} plan       Serializable cast plan (§7.2).
  * @param {object} entry      Queue entry `{ actorUuid, linked }`.
  * @param {Actor} actor       Resolved world actor.
- * @param {{x: number, y: number, elevation?: number}} pos  Footprint top-left, and where it landed.
+ * @param {{x: number, y: number, rotation?: number, level?: string, elevation?: number}} pos
+ *   Footprint top-left, turn, Level and height, from `placeOne`.
  * @param {object[]} items    Resolved config item data.
  * @param {string|null} messageId
  * @returns {Promise<TokenDocument|null>}

@@ -20,8 +20,10 @@ const responsible = () => game.users.activeGM?.isSelf ?? false;
 
 /** Generated buff carrying the summon's duration. Expiry or removal dismisses the summon. */
 export function summonBuffData(plan) {
-  const { value, units } = plan.duration ?? {};
+  let { value, units } = plan.duration ?? {};
   const timed = Number.isFinite(value) && TIMED_UNITS.has(units);
+  // PF1 buffs count no days: a day unit gives a duration of 0. The card still says days.
+  if (timed && units === "day") [value, units] = [value * 24, "hour"];
   return {
     name: game.i18n.format("PF1SUM.Buff.Name", { item: plan.itemName }),
     type: "buff",
@@ -67,11 +69,7 @@ export async function dismiss(token, { reason = "manual" } = {}) {
   if (!marker || dismissing.has(token.uuid)) return false;
   dismissing.add(token.uuid);
   try {
-    const center = token.object?.center ?? {
-      x: token.x + (token.width * canvas.grid.size) / 2,
-      y: token.y + (token.height * canvas.grid.size) / 2,
-    };
-    if (token.parent === canvas.scene) playAt(marker.dismissAnimation, center);
+    if (token.parent === canvas.scene) playAt(marker.dismissAnimation, token.getCenterPoint());
 
     for (const combat of game.combats) {
       const ids = combat.combatants
@@ -154,10 +152,10 @@ export async function addToCombat(plan, token) {
 /*  Watchers and HUD                            */
 /* -------------------------------------------- */
 
-function onToggleBuff(actor, item, state) {
+function onToggleBuff(item, state) {
   if (state || !responsible()) return;
   if (!item.flags?.[MODULE_ID]?.summonBuff) return;
-  const token = actor.token;
+  const token = item.actor?.token;
   if (markerOf(token)) dismiss(token, { reason: "duration" });
 }
 
@@ -171,8 +169,7 @@ function onUpdateActor(actor, changed) {
 function onRenderTokenHUD(hud, html) {
   const token = hud.document;
   if (!markerOf(token) || !canDismiss(token)) return;
-  const root = html instanceof HTMLElement ? html : html[0];
-  const col = root?.querySelector(".col.right");
+  const col = html.querySelector(".col.right");
   if (!col || col.querySelector(`.${CSS}dismiss`)) return;
 
   const button = document.createElement("button");
@@ -190,7 +187,7 @@ function onRenderTokenHUD(hud, html) {
 }
 
 export function registerLifecycleHooks() {
-  Hooks.on("pf1ToggleActorBuff", onToggleBuff);
+  Hooks.on("pf1.item.toggle", onToggleBuff);
   Hooks.on("updateActor", onUpdateActor);
   Hooks.on("renderTokenHUD", onRenderTokenHUD);
 }

@@ -1,8 +1,10 @@
 /**
  * Summon config model and storage. DESIGN.md §4.2, §5.
  *
- * Item-level config at `flags.pf1-summons.config`; a per-action override at
- * `flags.pf1-summons.actions.<actionId>` with `override: true` (PF1 actions have no flags field).
+ * Item-level config at the item's `flags.pf1-summons.config`. An action that has its own config
+ * keeps it at the action's `flags.pf1-summons.config` (PF1 v12 actions have flags), so PF1's own
+ * duplicate and delete carry it. v13 kept these on the item, keyed by action id; `migrate-v14.mjs`
+ * moves them.
  */
 
 import { MODULE_ID } from "./const.mjs";
@@ -47,7 +49,8 @@ export const DURATION_UNITS = {
 };
 
 export const itemBase = () => `flags.${MODULE_ID}.config`;
-export const actionBase = (actionId) => `flags.${MODULE_ID}.actions.${actionId}`;
+/** Where an action's own config lives, relative to the action. Written through `action.update`. */
+export const actionBase = () => `flags.${MODULE_ID}.config`;
 
 export function defaultConfig() {
   return {
@@ -88,29 +91,15 @@ export function normalize(raw) {
 
 export const readItemConfig = (item) => normalize(item?.flags?.[MODULE_ID]?.config);
 
-/** The action's own config when it overrides the item's, else null. */
-export function readActionOverride(item, actionId) {
-  const raw = item?.flags?.[MODULE_ID]?.actions?.[actionId];
-  return raw?.override ? normalize(raw) : null;
+/** The action's own config, which replaces the item's, or null when it follows the item. */
+export function readActionOverride(action) {
+  const raw = action?.flags?.[MODULE_ID]?.config;
+  return raw ? normalize(raw) : null;
 }
 
 /** Config governing a use of this action, or null when it doesn't summon. */
 export function effectiveConfig(item, actionId) {
-  const cfg = readActionOverride(item, actionId) ?? readItemConfig(item);
+  const action = actionId ? item?.actions?.get(actionId) : null;
+  const cfg = readActionOverride(action) ?? readItemConfig(item);
   return cfg.mode ? cfg : null;
-}
-
-/** Drop override keys for actions that no longer exist. */
-function pruneOrphans(item, changed) {
-  const actions = changed.system?.actions;
-  if (!Array.isArray(actions)) return;
-  const live = new Set(actions.map((a) => a._id));
-  const stored = item.flags?.[MODULE_ID]?.actions ?? {};
-  for (const id of Object.keys(stored)) {
-    if (!live.has(id)) foundry.utils.setProperty(changed, `flags.${MODULE_ID}.actions.-=${id}`, null);
-  }
-}
-
-export function registerConfigHooks() {
-  Hooks.on("preUpdateItem", (item, changed) => pruneOrphans(item, changed));
 }

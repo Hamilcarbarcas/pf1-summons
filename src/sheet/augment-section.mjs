@@ -19,6 +19,7 @@ import {
   presetFor,
 } from "../augments.mjs";
 import { extraLists, registry } from "../lists.mjs";
+import { registerSheetSection } from "../common/sheet/inject.mjs";
 import { makeCollapsible } from "../common/sheet/collapse.mjs";
 import { bindFields } from "../common/sheet/field-bind.mjs";
 import { attachFormulaPreview } from "../common/sheet/formula-preview.mjs";
@@ -63,23 +64,23 @@ function badgeFor(own, preset) {
   return preset ? t("PF1SUM.Augment.Badge.Preset") : "";
 }
 
-async function inject(app, html) {
-  const item = app.document ?? app.item;
-  const root = html instanceof HTMLElement ? html : html?.[0];
-  const tab = root?.querySelector('.tab[data-tab="advanced"]');
-  if (!item || !tab || tab.querySelector(`.${M}`) || !app.isEditable) return;
+const itemOf = (app) => app.document ?? app.item;
 
+/** What `render` worked out, reused by `activate`. */
+const renders = new WeakMap();
+
+/** @type {{refresh: (app) => Promise<void>}|null} */
+let augmentSection = null;
+
+async function renderSection(app) {
+  const item = itemOf(app);
   const own = ownAugment(item);
   const preset = presetFor(item);
-  if (!own && !preset && !SHOWN_TYPES.has(item.type)) return;
-
   const reg = await registry();
-  if (tab.querySelector(`.${M}`)) return;
-
   const isPreset = !own && !!preset;
   const aug = own ?? (preset ? normalizeAugment(preset.augment) : defaultAugment());
 
-  const html_ = await foundry.applications.handlebars.renderTemplate(`${TEMPLATES}/augment-section.hbs`, {
+  const html = await foundry.applications.handlebars.renderTemplate(`${TEMPLATES}/augment-section.hbs`, {
     m: M,
     aug,
     isPreset,
@@ -104,47 +105,54 @@ async function inject(app, html) {
     itemRows: refRows(aug.items),
   });
   const holder = document.createElement("div");
-  holder.innerHTML = html_;
+  holder.innerHTML = html;
   const section = holder.firstElementChild;
-  // Inside the body with the other modules' sections, above Little Helper / Item Hints.
-  (tab.querySelector(".flexcol") ?? tab).append(section);
+  renders.set(section, { own, preset, isPreset, aug });
+  return section;
+}
 
-  const base = augmentBase();
-  const rerender = () => app.render();
-  const save = (path, value) => item.update({ [`${base}.${path}`]: value }, { render: false });
-  const replace = async (update) => {
-    await item.update(update, { render: false });
-    rerender();
-  };
+function activateSection(app, section, { editable }) {
+  const item = itemOf(app);
+  const { own, preset, isPreset, aug } = renders.get(section);
 
-  for (const el of section.querySelectorAll("[data-pfsum-augment]")) {
-    el.addEventListener("click", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      const which = el.dataset.pfsumAugment;
-      if (which === "customize") replace({ [base]: { ...normalizeAugment(preset.augment), enabled: true } });
-      else if (which === "off") replace({ [base]: { ...defaultAugment(), enabled: false } });
-      else if (which === "preset") replace({ [`flags.${MODULE_ID}.-=augment`]: null });
-    });
-  }
+  if (editable) {
+    const base = augmentBase();
+    const rerender = () => augmentSection.refresh(app);
+    const save = (path, value) => item.update({ [`${base}.${path}`]: value }, { render: false });
+    const replace = async (update) => {
+      await item.update(update, { render: false });
+      rerender();
+    };
 
-  if (!isPreset) {
-    const cfg = foundry.utils.deepClone(aug);
-    bindFields(section, {
-      doc: item,
-      base,
-      values: foundry.utils.flattenObject(cfg),
-      fields: {
-        ...FIELDS,
-        enabled: { type: "checkbox", onChange: rerender },
-        "scope.kind": { type: "text", onChange: rerender },
-        // The items-only checkbox shows once a list is added.
-        "lists.add": { type: "set", onChange: rerender },
-      },
-    });
-    bindRows(section, { cfg, save, rerender });
-    const rollData = item.actor ? item.getRollData() : {};
-    for (const input of section.querySelectorAll("input[data-formula]")) attachFormulaPreview(input, rollData);
+    for (const el of section.querySelectorAll("[data-pfsum-augment]")) {
+      el.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const which = el.dataset.pfsumAugment;
+        if (which === "customize") replace({ [base]: { ...normalizeAugment(preset.augment), enabled: true } });
+        else if (which === "off") replace({ [base]: { ...defaultAugment(), enabled: false } });
+        else if (which === "preset") replace({ [base]: _del });
+      });
+    }
+
+    if (!isPreset) {
+      const cfg = foundry.utils.deepClone(aug);
+      bindFields(section, {
+        doc: item,
+        base,
+        values: foundry.utils.flattenObject(cfg),
+        fields: {
+          ...FIELDS,
+          enabled: { type: "checkbox", onChange: rerender },
+          "scope.kind": { type: "text", onChange: rerender },
+          // The items-only checkbox shows once a list is added.
+          "lists.add": { type: "set", onChange: rerender },
+        },
+      });
+      bindRows(section, { cfg, save, rerender });
+      const rollData = item.actor ? item.getRollData() : {};
+      for (const input of section.querySelectorAll("input[data-formula]")) attachFormulaPreview(input, rollData);
+    }
   }
 
   makeCollapsible(app, section, {
@@ -160,8 +168,18 @@ async function inject(app, html) {
   });
 }
 
+/** Called at init. */
 export function registerAugmentSheetHooks() {
-  Hooks.on("renderItemSheetPF", (app, html) =>
-    inject(app, html).catch((err) => console.error(`${MODULE_ID} | augment section failed`, err))
-  );
+  augmentSection = registerSheetSection({
+    id: `${MODULE_ID}.augment`,
+    host: "item",
+    part: "advanced",
+    // Feats and buffs always; anything else once it has an augment of its own or a preset matches.
+    when: (app) => {
+      const item = itemOf(app);
+      return !!item && (SHOWN_TYPES.has(item.type) || !!ownAugment(item) || !!presetFor(item));
+    },
+    render: renderSection,
+    activate: activateSection,
+  });
 }

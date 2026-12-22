@@ -3,7 +3,7 @@
  * force. Optional; does nothing without mkah-pf1-item-hints. DESIGN.md §20.8.
  */
 
-import { CSS, MODULE_ID } from "../const.mjs";
+import { CSS } from "../const.mjs";
 import { readActionOverride, readItemConfig } from "../config.mjs";
 import { effectiveAugment, ownAugment } from "../augments.mjs";
 import { peekRegistry, registry } from "../lists.mjs";
@@ -43,11 +43,10 @@ export function registerItemHints() {
 
     const cfg = readItemConfig(item);
     if (cfg.mode) hints.push(make(describeSummon(cfg, reg), SUMMON_ICON));
-    for (const actionId of Object.keys(item.flags?.[MODULE_ID]?.actions ?? {})) {
-      const own = readActionOverride(item, actionId);
+    for (const action of item.actions ?? []) {
+      const own = readActionOverride(action);
       if (!own?.mode) continue;
-      const action = item.actions?.get(actionId)?.name ?? actionId;
-      hints.push(make(`${describeSummon(own, reg)} (${action})`, `${SUMMON_ICON} ${CSS}hint-action`));
+      hints.push(make(`${describeSummon(own, reg)} (${action.name})`, `${SUMMON_ICON} ${CSS}hint-action`));
     }
 
     const aug = effectiveAugment(item);

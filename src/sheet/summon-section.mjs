@@ -2,7 +2,8 @@
  * The Summoning section: item Advanced tab and action Misc tab. DESIGN.md §4, §5.
  *
  * Plain fields persist through the kit's `bindFields` without a re-render. Row lists (entries,
- * items, extra data) save the whole array; adding or removing a row re-renders the sheet.
+ * items, extra data) save the whole array; adding or removing a row draws the section again.
+ * Both sections are kit sections (`registerSheetSection`), registered when this file loads.
  */
 
 import { CSS, MODULE_ID, TEMPLATES } from "../const.mjs";
@@ -20,6 +21,7 @@ import {
   readActionOverride,
   readItemConfig,
 } from "../config.mjs";
+import { registerSheetSection } from "../common/sheet/inject.mjs";
 import { makeCollapsible } from "../common/sheet/collapse.mjs";
 import { bindFields } from "../common/sheet/field-bind.mjs";
 import { attachFormulaPreview } from "../common/sheet/formula-preview.mjs";
@@ -46,8 +48,6 @@ const FIELDS = {
   "list.level": { type: "text" },
   "list.lists": { type: "set" },
 };
-
-const rootOf = (html) => (html instanceof HTMLElement ? html : html?.[0]);
 
 function badgeFor(cfg, useItem, reg) {
   if (useItem) return game.i18n.localize("PF1SUM.Sheet.ItemBadge");
@@ -100,13 +100,15 @@ function context(cfg, { isAction, useItem }, reg) {
   };
 }
 
-/** Wire one rendered section. */
-function activate({ app, section, item, base, cfg, rollData }) {
-  const save = (path, value) => item.update({ [`${base}.${path}`]: value }, { render: false });
-  const rerender = () => app.render();
+/**
+ * Wire one rendered section. `doc` is what the config is saved on, the item or the action, and
+ * `base` the config's path in it. `rerender` draws this section again from the saved config.
+ */
+function activate({ section, doc, base, cfg, rollData, rerender }) {
+  const save = (path, value) => doc.update({ [`${base}.${path}`]: value }, { render: false });
 
   bindFields(section, {
-    doc: item,
+    doc,
     base,
     values: foundry.utils.flattenObject(cfg),
     fields: {
@@ -209,76 +211,100 @@ async function render(cfg, flags, reg) {
   return holder.firstElementChild;
 }
 
-/** renderItemSheetPF */
-async function injectItem(app, html) {
-  const item = app.document ?? app.item;
-  if (!item || item.system?.actions === undefined) return;
-  const root = rootOf(html);
-  const tab = root?.querySelector('.tab[data-tab="advanced"]');
-  if (!tab || tab.querySelector(`.${M}`) || !app.isEditable) return;
+/* -------------------------------------------- */
+/*  Item sheet: Advanced tab                    */
+/* -------------------------------------------- */
 
-  const cfg = readItemConfig(item);
-  const reg = await registry();
-  if (tab.querySelector(`.${M}`)) return; // another render finished while awaiting
-  const section = await render(cfg, { isAction: false, useItem: false }, reg);
-  // Above the Summon Augment section, whichever finishes rendering first.
-  const augment = tab.querySelector(`.${CSS}augment`);
-  if (augment) augment.before(section);
-  else (tab.querySelector(".flexcol") ?? tab).append(section);
-  activate({ app, section, item, base: itemBase(), cfg, rollData: item.getRollData() });
-  makeCollapsible(app, section, {
-    key: "summon",
-    marker: M,
-    configured: !!cfg.mode,
-    badge: badgeFor(cfg, false, reg),
-    niche: true,
-  });
-}
+const itemOf = (app) => app.document ?? app.item;
 
-/** renderItemActionSheet */
-async function injectAction(app, html) {
-  const action = app.action;
-  const item = app.item ?? action?.item;
-  if (!action?.id || !item) return;
-  const root = rootOf(html);
-  const tab = root?.querySelector('.tab[data-tab="misc"]');
-  if (!tab || tab.querySelector(`.${M}`) || !app.isEditable) return;
+/** The item's config and the list registry, read once per render and reused by `activate`. */
+const itemRenders = new WeakMap();
 
-  const override = readActionOverride(item, action.id);
-  const useItem = !override;
-  const cfg = override ?? normalize({});
-  const reg = await registry();
-  if (tab.querySelector(`.${M}`)) return;
-  const section = await render(cfg, { isAction: true, useItem }, reg);
-  tab.append(section);
+/** @type {{refresh: (app) => Promise<void>}|null} */
+let itemSection = null;
 
-  section.querySelector("[data-pfsum-use-item]")?.addEventListener("change", async (event) => {
-    event.stopPropagation();
-    const update = event.currentTarget.checked
-      ? { [`flags.${MODULE_ID}.actions.-=${action.id}`]: null }
-      : { [actionBase(action.id)]: { ...readItemConfig(item), override: true } };
-    await item.update(update, { render: false });
-    app.render();
-  });
+const ITEM_SECTION = {
+  id: `${MODULE_ID}.summon`,
+  host: "item",
+  part: "advanced",
+  // Anything that can have actions.
+  when: (app) => itemOf(app)?.system?.actions !== undefined,
+  render: async (app) => {
+    const cfg = readItemConfig(itemOf(app));
+    const reg = await registry();
+    const section = await render(cfg, { isAction: false, useItem: false }, reg);
+    itemRenders.set(section, { cfg, reg });
+    return section;
+  },
+  activate: (app, section, { editable }) => {
+    const item = itemOf(app);
+    const { cfg, reg } = itemRenders.get(section);
+    if (editable) {
+      const rerender = () => itemSection.refresh(app);
+      activate({ section, doc: item, base: itemBase(), cfg, rollData: item.getRollData(), rerender });
+    }
+    makeCollapsible(app, section, {
+      key: "summon",
+      marker: M,
+      configured: !!cfg.mode,
+      badge: badgeFor(cfg, false, reg),
+      niche: true,
+    });
+  },
+};
 
-  if (!useItem) {
-    activate({ app, section, item, base: actionBase(action.id), cfg, rollData: action.getRollData() });
-  }
-  const configured = !useItem && !!cfg.mode;
-  makeCollapsible(app, section, {
-    key: "summon",
-    marker: M,
-    configured,
-    badge: badgeFor(cfg, useItem, reg),
-    niche: true,
-    // Following the item's summon still summons.
-    inUse: useItem ? !!readItemConfig(item).mode : !!cfg.mode,
-  });
-}
+/* -------------------------------------------- */
+/*  Action sheet: Misc tab                      */
+/* -------------------------------------------- */
 
+const actionRenders = new WeakMap();
+
+/** @type {{refresh: (app) => Promise<void>}|null} */
+let actionSection = null;
+
+const ACTION_SECTION = {
+  id: `${MODULE_ID}.summon-action`,
+  host: "action",
+  part: "misc",
+  when: (app) => !!app.action?.id && !!app.item,
+  render: async (app) => {
+    const override = readActionOverride(app.action);
+    const useItem = !override;
+    const cfg = override ?? normalize({});
+    const reg = await registry();
+    const section = await render(cfg, { isAction: true, useItem }, reg);
+    actionRenders.set(section, { cfg, reg, useItem });
+    return section;
+  },
+  activate: (app, section, { editable }) => {
+    const { item, action } = app;
+    const { cfg, reg, useItem } = actionRenders.get(section);
+    const rerender = () => actionSection.refresh(app);
+
+    if (editable) {
+      section.querySelector("[data-pfsum-use-item]")?.addEventListener("change", async (event) => {
+        // Its own config starts as a copy of the item's.
+        const value = event.currentTarget.checked ? _del : readItemConfig(item);
+        await action.update({ [actionBase()]: value }, { render: false });
+        rerender();
+      });
+      if (!useItem) activate({ section, doc: action, base: actionBase(), cfg, rollData: action.getRollData(), rerender });
+    }
+
+    makeCollapsible(app, section, {
+      key: "summon",
+      marker: M,
+      configured: !useItem && !!cfg.mode,
+      badge: badgeFor(cfg, useItem, reg),
+      niche: true,
+      // Following the item's summon still summons.
+      inUse: useItem ? !!readItemConfig(item).mode : !!cfg.mode,
+    });
+  },
+};
+
+/** Called at init. */
 export function registerSheetHooks() {
-  const guard = (fn) => (...args) => fn(...args).catch((err) => console.error(`${MODULE_ID} | sheet section failed`, err));
-  Hooks.on("renderItemSheetPF", guard(injectItem));
-  // At ready, so the section sits below the Misc tab's other sections.
-  Hooks.once("ready", () => Hooks.on("renderItemActionSheet", guard(injectAction)));
+  itemSection = registerSheetSection(ITEM_SECTION);
+  actionSection = registerSheetSection(ACTION_SECTION);
 }

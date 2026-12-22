@@ -19,11 +19,11 @@ function durationLabel(duration) {
   return `${value} ${unit ? game.i18n.localize(unit) : units}`;
 }
 
-/** Whisper list and blind flag for a roll mode, as a message would get them. */
-function visibility(message, rollMode) {
+/** Whisper list and blind flag for a message mode, as a message would get them. */
+function visibility(message, messageMode) {
   if (message) return { whisper: message.whisper?.length ? message.whisper : null, blind: !!message.blind };
   const data = {};
-  ChatMessage.applyRollMode(data, rollMode);
+  ChatMessage.applyMode(data, messageMode);
   return { whisper: data.whisper?.length ? data.whisper : null, blind: !!data.blind };
 }
 
@@ -35,7 +35,7 @@ export async function animateRolls(ctx, message) {
   if (!game.dice3d) return;
   const rolls = ctx.entries.map((e) => e.roll).filter((r) => r && !r.isDeterministic);
   if (!rolls.length) return;
-  const { whisper, blind } = visibility(message, ctx.rollMode);
+  const { whisper, blind } = visibility(message, ctx.messageMode);
   const speaker = message?.speaker ?? ChatMessage.getSpeaker({ actor: ctx.summoner, token: ctx.summonerToken });
   await Promise.all(rolls.map((roll) => game.dice3d.showForRoll(roll, game.user, true, whisper, blind, null, speaker)));
 }
@@ -88,7 +88,7 @@ export async function attachCard(ctx, plan, useMessage) {
     speaker: ChatMessage.getSpeaker({ actor: ctx.summoner, token: ctx.summonerToken }),
     flags: { [MODULE_ID]: { card: html, plan } },
   };
-  ChatMessage.applyRollMode(data, ctx.rollMode);
+  ChatMessage.applyMode(data, ctx.messageMode);
   return ChatMessage.create(data);
 }
 

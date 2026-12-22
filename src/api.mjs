@@ -9,6 +9,7 @@ import { registry } from "./lists.mjs";
 import { effectiveConfig } from "./config.mjs";
 import { collectAugments } from "./augments.mjs";
 import { getInfo, setInfo } from "./script-info.mjs";
+import { migrateV14 } from "./migrate-v14.mjs";
 
 const tokenDocOf = (t) => (t instanceof foundry.canvas.placeables.Token ? t.document : t);
 
@@ -54,4 +55,6 @@ export const api = {
   /** `@summonInfo` values from script calls: `setInfo(shared, name, value)`. §10.1 */
   setInfo,
   getInfo,
+  /** v14 cutover: v13 per-action configs onto their actions. `{ dryRun = true, packs = false }`. */
+  migrateV14,
 };

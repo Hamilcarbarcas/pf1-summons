@@ -5,6 +5,10 @@ matching each release tag.
 
 ## [Unreleased]
 
+**Needs Foundry v14 and PF1 v12.1.** An action's own summon settings now belong to the action, so
+duplicating it copies them. Ones made on v13 move by themselves at the first GM load; for
+compendiums, a GM runs the update call in the README.
+
 ### Added
 - **Compendium Sources** settings menu: pick and order the Actor compendiums summoned creatures
   come from and the Item compendiums templates and summon items come from. The first compendium
@@ -18,9 +22,9 @@ matching each release tag.
   ownership, combat, items added to each summon, data passed to summons, and animations. Actions
   can use the item's settings or their own.
 - Using a configured item rolls the quantity (animated with Dice So Nice), adds a **Summons** section
-  with the roll to the item's chat card, then places each creature on the map within range
-  (Sequencer's crosshair, or a built-in placement aid without it). **Place remaining** on the chat
-  card resumes an interrupted placement.
+  with the roll to the item's chat card, then places each creature on the map within range, on
+  the Level being viewed, with Foundry's own token placement: the creature's token follows the
+  cursor and snaps to the grid. **Place remaining** on the chat card resumes an interrupted placement.
 - Summons read casting values as `@summonInfo.cl`, `.sl`, `.saveDC` and any named values configured.
 - Summons carry a **Summoned** buff with the duration, and leave when it ends or is removed, at 0 hit
   points, or from the token HUD's **Dismiss** button or the chat card's **Dismiss all**.
@@ -53,11 +57,12 @@ matching each release tag.
 Earlier releases: see [GitHub Releases](https://github.com/Hamilcarbarcas/pf1-summons/releases).
 
 ### Fixed
+- **Summons lasting days stay for their whole duration.** PF1 buffs count no days, so a summon
+  lasting 1 day left as soon as it arrived. Its Summoned buff now counts the time in hours; the
+  chat card still says days.
 - **Adding or changing an entry in a sheet section no longer jumps the sheet back to the top of
   the tab.** Sections from the shared sheet kit now restore the scroll position once they have
   drawn.
-- **Placement's line-of-sight check respects Wall Height.** A summoner standing above a wall can
-  place a summon past it, instead of being refused as out of sight.
 - **Summons land on the surface you point at.** With PF1 Cover and Sight's sight over walls (formerly Astora's), a summon placed
   from a roof down to the street lands in the street instead of hanging at roof height, and a spot
   is refused only if the summoner can't see the ground there or the top of the creature. Linked

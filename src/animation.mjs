@@ -4,7 +4,9 @@
 
 import { MODULE_ID } from "./const.mjs";
 import { string } from "./settings.mjs";
-import { hasSequencer } from "./placement.mjs";
+
+/** Sequencer is active and its effect builder is loaded. */
+export const hasSequencer = () => !!game.modules.get("sequencer")?.active && typeof globalThis.Sequence === "function";
 
 /** Pause between starting a summon effect and creating the token, so it appears mid-effect. */
 export const SPAWN_DELAY_MS = 500;

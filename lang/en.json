@@ -84,6 +84,11 @@
       "Cleared": "Deleted {count} cached actors.",
       "Save": "Save"
     },
+    "Migration": {
+      "GMOnly": "Only a GM can update summon settings.",
+      "Done": "PF1 Summons moved {count} action summon settings onto their actions.",
+      "Failed": "PF1 Summons could not update {count} documents. See the console."
+    },
     "Relay": {
       "NoGM": "A GM must be connected to summon.",
       "Timeout": "The GM did not respond in time.",
